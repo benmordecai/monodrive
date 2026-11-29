@@ -53,7 +53,7 @@ pub fn address(typed: &str) -> Result<String, String> {
             .rsplit_once(':')
             .is_some_and(|(_, port)| !port.chars().all(|c| c.is_ascii_digit()));
     if bad_port
-        || (authority.contains(':') && share.contains('@'))
+        || ((authority.contains(':') || hides_colon(authority)) && share.contains('@'))
         || authority.chars().any(char::is_whitespace)
         || typed.contains(['?', '#'])
         || typed.chars().any(char::is_control)
@@ -400,6 +400,27 @@ mod tests {
         ] {
             let why = refused(hidden);
             assert!(!why.contains("secret"), "{hidden}: {why}");
+        }
+    }
+
+    proptest::proptest! {
+        /// However a password is typed into an address, neither the address
+        /// kept nor the refusal holds it.
+        #[test]
+        fn an_address_never_keeps_a_typed_password(
+            scheme in proptest::sample::select(vec!["smb://", "SMB://", ""]),
+            user in "[a-z]{1,5}",
+            colon in proptest::sample::select(vec![":", "%3A", "%3a"]),
+            password in "[a-zA-Z0-9:@%/]{0,4}[XZ0-9][a-zA-Z0-9:@%/]{0,4}",
+            host in "[a-z0-9]{1,6}(\\.local)?(:445)?",
+            share in "(/[a-z ]{0,6}){0,2}/?",
+        ) {
+            proptest::prop_assume!(!format!("{user}@{host}{share}").contains(&password));
+            let typed = format!("{scheme}{user}{colon}{password}@{host}{share}");
+            let kept = match address(&typed) {
+                Ok(kept) | Err(kept) => kept,
+            };
+            proptest::prop_assert!(!kept.contains(&password), "{} became {}", typed, kept);
         }
     }
 
