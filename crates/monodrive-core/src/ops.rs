@@ -23,7 +23,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs::File;
 use std::io::Write;
-use std::os::unix::fs::OpenOptionsExt;
+use std::os::fd::AsRawFd;
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
 /// Where the owner keeps its state, and the settings it obeys.
@@ -425,6 +426,14 @@ impl Step {
 
     /// Moves the item from `from` to its `done` (or `undone`) spot, unchecked.
     fn place(&mut self, from: &Path, done: bool) -> Result<PathBuf, String> {
+        // A folder's own share of its stamp is swapped after the move rather
+        // than walking what it holds again; anything else takes one lstat
+        // either way.
+        let before = self
+            .stamp
+            .holds_items()
+            .then(|| std::fs::symlink_metadata(from).ok())
+            .flatten();
         let to = match self.spot(done) {
             Spot::Path(to) => {
                 disk::rename_new(from, to).map_err(|e| format!("{}: {e}", from.display()))?;
@@ -437,7 +446,11 @@ impl Step {
             }
         };
         self.applied = done;
-        self.restamp(&to);
+        let now = before.and_then(|before| Some((before, std::fs::symlink_metadata(&to).ok()?)));
+        match now {
+            Some((before, now)) => self.stamp = self.stamp.moved(&before, &now),
+            None => self.restamp(&to),
+        }
         Ok(to)
     }
 
@@ -882,6 +895,27 @@ impl Engine {
         self.journal
             .sync_data()
             .map_err(|e| format!("Monodrive's journal: {e}"))
+    }
+
+    /// Appends a record that must reach the disk before the change it's
+    /// about to make at `changing` does, though not necessarily at once. On
+    /// the journal's own volume a barrier orders the two at about a seventh
+    /// of a full sync's cost; on another, only a full sync can.
+    fn write_before(&mut self, record: &Record, changing: &Path) -> Result<(), String> {
+        let journal = self.journal.metadata().map(|meta| meta.dev());
+        let changed = std::fs::metadata(changing).map(|meta| meta.dev());
+        if journal.is_err() || journal.ok() != changed.ok() {
+            return self.write(record);
+        }
+        self.append(record)?;
+        // SAFETY: the journal is open for the call.
+        match unsafe { libc::fcntl(self.journal.as_raw_fd(), libc::F_BARRIERFSYNC) } {
+            -1 => Err(format!(
+                "Monodrive's journal: {}",
+                std::io::Error::last_os_error()
+            )),
+            _ => Ok(()),
+        }
     }
 
     /// Appends a record without waiting for the disk: the next `write`
