@@ -23,8 +23,8 @@ use crate::preferences::{
     WindowSize, WorkspaceStyle,
 };
 use crate::theme::{
-    self, ButtonLook, Elevation, accent, content, focus_ring, icon, icon_button, knob, knob_shadow,
-    on_accent, text_button,
+    self, ButtonLook, Elevation, accent, content, focus_ring, icon, icon_button, knob, on_accent,
+    text_button,
 };
 use crate::workspace::Terminal;
 use gpui::{
@@ -376,20 +376,16 @@ impl SettingsView {
         let id = id.into();
         let handle = self.handle(id.clone(), cx).tab_stop(enabled);
         let probes = self.probes.clone();
-        control
-            .relative()
-            .track_focus(&handle)
-            .focus_visible(|s| s.shadow(focus_ring()))
-            .child(
-                canvas(
-                    move |bounds, _, _| {
-                        probes.borrow_mut().insert(id.clone(), bounds);
-                    },
-                    |_, _, _, _| {},
-                )
-                .absolute()
-                .size_full(),
+        focus_ring(control.relative().track_focus(&handle), &handle).child(
+            canvas(
+                move |bounds, _, _| {
+                    probes.borrow_mut().insert(id.clone(), bounds);
+                },
+                |_, _, _, _| {},
             )
+            .absolute()
+            .size_full(),
+        )
     }
 
     /// Scrolls the page so the focused control shows, after Tab moved to it.
@@ -859,7 +855,7 @@ impl SettingsView {
                                 .size(px(KNOB))
                                 .rounded_full()
                                 .bg(knob())
-                                .shadow(knob_shadow()),
+                                .map(|d| theme::knob_depth(d, disabled)),
                         )
                         .when(!disabled, |d| {
                             d.cursor_pointer().on_mouse_down(
@@ -1119,7 +1115,17 @@ fn toggle(
     on: bool,
     set: fn(&mut Preferences, bool),
 ) -> Stateful<Div> {
-    theme::switch(on)
+    dimmable_toggle(id, label, on, true, set)
+}
+
+fn dimmable_toggle(
+    id: &'static str,
+    label: &'static str,
+    on: bool,
+    enabled: bool,
+    set: fn(&mut Preferences, bool),
+) -> Stateful<Div> {
+    theme::switch(on, enabled)
         .id(id)
         .role(Role::Switch)
         .aria_label(label)
