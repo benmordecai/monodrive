@@ -1,6 +1,6 @@
 //! What a preview shows for a path, and the bounded read behind text. Deciding
-//! never opens the file, so a placeholder or a gated file can't pick a renderer
-//! that reads it.
+//! opens only a local file that can't prompt, so a placeholder or a gated file
+//! can't pick a renderer that reads it.
 
 use crate::cloud::{self, Availability};
 use crate::sizes::needs_consent;
@@ -67,7 +67,8 @@ fn before_reading(availability: Availability, folder: bool) -> Option<Kind> {
     folder.then_some(Kind::System)
 }
 
-/// Which renderer `path` gets. Reads its metadata only.
+/// Which renderer `path` gets, by its metadata and name, or by a `#!` line
+/// when the name says nothing.
 pub fn classify(path: &Path) -> Kind {
     if needs_consent(path) {
         return Kind::NeedsAccess;
@@ -95,8 +96,17 @@ pub fn classify(path: &Path) -> Kind {
         .unwrap_or_default();
     match extension.as_str() {
         "makefile" | "dockerfile" | "license" | "readme" | "gemfile" => Kind::Text,
+        _ if path.extension().is_none() && meta.is_file() && is_script(path) => Kind::Text,
         extension => by_extension(extension),
     }
+}
+
+fn is_script(path: &Path) -> bool {
+    let mut start = [0; 2];
+    cloud::without_downloads(|| {
+        std::fs::File::open(path).and_then(|mut file| file.read_exact(&mut start))
+    })
+    .is_ok_and(|()| &start == b"#!")
 }
 
 fn is_env(name: &str) -> bool {
@@ -350,6 +360,10 @@ mod tests {
         assert_eq!(kind(".envrc"), Kind::System);
         assert_eq!(kind("a.pdf"), Kind::System);
         assert_eq!(kind("a.unknown"), Kind::System);
+        assert_eq!(kind("notes"), Kind::System);
+        let script = dir.path().join("cli");
+        std::fs::write(&script, "#!/usr/bin/env bash\n").unwrap();
+        assert_eq!(classify(&script), Kind::Text);
         let app = dir.path().join("Kit.app");
         std::fs::create_dir(&app).unwrap();
         assert_eq!(classify(&app), Kind::System);

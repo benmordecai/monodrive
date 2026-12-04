@@ -88,7 +88,7 @@ fn alias(name: &str) -> &str {
     }
 }
 
-/// A file's lines, colored when its name or extension says what it is.
+/// A file's lines, colored when its name, extension or `#!` line says what it is.
 pub fn file(text: &str, path: &Path) -> Vec<Line> {
     let set = syntaxes();
     let name = path
@@ -101,7 +101,8 @@ pub fn file(text: &str, path: &Path) -> Vec<Line> {
         .unwrap_or_default();
     let syntax = set
         .find_syntax_by_extension(&name)
-        .or_else(|| set.find_syntax_by_extension(alias(&extension)));
+        .or_else(|| set.find_syntax_by_extension(alias(&extension)))
+        .or_else(|| set.find_syntax_by_first_line(text.lines().next()?));
     lines(text, syntax)
 }
 
@@ -248,5 +249,7 @@ mod tests {
         assert_eq!(kinds_in("// a", "a.jsonc")[0], (0..4, Syntax::Comment));
         assert_eq!(env("export A=1")[0].spans[0], (0..6, Syntax::Keyword));
         assert!(kinds_in("const a = 1", "a.unknownext").is_empty());
+        let script = file("#!/usr/bin/env julia\nif true end", Path::new("cli"));
+        assert_eq!(script[1].spans[0], (0..2, Syntax::Keyword));
     }
 }
