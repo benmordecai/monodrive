@@ -836,9 +836,9 @@ impl PreviewView {
                 Some(self.frame.clone()),
             ))
             .child(legend(if movable {
-                "Drag to move · ⌘ scroll or pinch to zoom"
+                zoom::MOVE_OR_ZOOM
             } else {
-                "⌘ scroll or pinch to zoom"
+                zoom::ZOOM
             }))
             .into_any_element()
     }
@@ -1303,8 +1303,19 @@ fn read(path: &Path, side: u32) -> Body {
     match kind {
         Kind::NotDownloaded => Body::NotDownloaded,
         Kind::NeedsAccess => notice("Needs Full Disk Access to preview."),
+        // What the installed thumbnailer draws: a PDF's first page, a video's
+        // frame.
         Kind::Unplayable | Kind::Video | Kind::Audio | Kind::System if !NATIVE_VIEWS => {
-            notice("There's no preview of this kind of file here. Use Open With.")
+            let drawn = thumbnails::generate(path, side, &|| false)
+                .ok()
+                .and_then(crate::thumbnails::render_image);
+            match drawn {
+                Some(image) => Body::Picture {
+                    modified: modified(path),
+                    image: Arc::new(image),
+                },
+                None => notice("There's no preview of this kind of file here. Use Open With."),
+            }
         }
         Kind::Unplayable => notice("macOS can't play this format. Use Open With."),
         Kind::System => Body::System,

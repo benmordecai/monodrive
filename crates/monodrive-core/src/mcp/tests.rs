@@ -6,7 +6,6 @@ use super::contract::{self, Profile};
 use super::server::Server;
 use super::tools::TOOLS;
 use crate::Origin;
-use crate::disk;
 use crate::ops;
 use crate::places;
 use crate::places::Source;
@@ -799,7 +798,7 @@ fn copy_replies_with_a_job_that_waits_continues_and_reports_how_it_copied() {
     assert_eq!(job["kind"], "copy");
     assert_eq!(job["items"][0]["to"], shown(&into.join("a.txt")));
     // A temp folder and its copy are on one volume, which clones on APFS.
-    let method = if disk::clones_on(&into) {
+    let method = if ops::clones(&file, &into) {
         "clone"
     } else {
         "copy"
@@ -1002,6 +1001,7 @@ fn overview_says_what_is_measured_and_what_is_not() {
     };
     let mut server = Server::new(ops::Client::new(paths, None), places(&home), Profile::All);
     server.session.root = home.join("disk");
+    server.session.home = home.clone();
     let timed_out = call(&mut server, "overview", json!({"timeout_seconds": 0}));
     assert!(
         text(&timed_out).contains(&format!("{}/Documents/", home.display()))

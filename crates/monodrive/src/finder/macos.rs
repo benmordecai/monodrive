@@ -22,6 +22,10 @@ use std::sync::{Once, OnceLock};
 /// Finder. Undocumented, and what Path Finder and ForkLift set too.
 const VIEWER_KEY: &str = "NSFileViewer";
 
+/// Settings' group for the switch, and what it offers before the status loads.
+pub const GROUP: &str = "Finder";
+pub const OFFER: &str = "Other apps' Show in Finder opens here instead of Finder.";
+
 /// Every Monodrive's bundle ID starts with this: the release, dev and agent
 /// builds.
 const MONODRIVE_IDS: &str = "dev.donnes.monodrive";
@@ -257,6 +261,10 @@ thread_local! {
 }
 
 /// Answers Open in Monodrive under the bundle ID, `NSPortName` in the
+/// macOS keeps one copy of the app running and sends it what another launch
+/// asks for, as open-documents events.
+pub fn claim(_requests: &async_channel::Sender<Request>, _folder: Option<&std::path::Path>) {}
+
 /// Info.plist: release and dev builds can run side by side, each with its
 /// own menu item. A binary outside a bundle has no Info.plist to offer it.
 pub(super) fn offer_service(requests: async_channel::Sender<Request>) {

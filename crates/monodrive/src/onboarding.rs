@@ -383,6 +383,7 @@ fn open(step: Step, then: Option<Then>, cx: &mut App) {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             is_resizable: false,
             window_background: WindowBackgroundAppearance::Blurred,
+            app_id: Some(crate::APP_ID.into()),
             app_owns_titlebar_drag: true,
             titlebar: Some(TitlebarOptions {
                 title: Some("Welcome to Monodrive".into()),
@@ -693,7 +694,7 @@ impl Onboarding {
             .map(|keys| commands::label(keys));
         let keys = [
             (first(OpenPalette.name()), "Command palette"),
-            (quick_look, "Quick Look"),
+            (quick_look, commands::QUICK_LOOK),
             (first(NewTab.name()), "New tab"),
         ];
         div()
@@ -864,10 +865,7 @@ impl Onboarding {
             } else {
                 content(0.65)
             })
-            .child(status.map_or_else(
-                || "Other apps' Show in Finder opens here instead of Finder.".into(),
-                finder::Status::summary,
-            ));
+            .child(status.map_or_else(|| finder::OFFER.into(), finder::Status::summary));
         let (label, look) = match (on, can_switch) {
             (true, true) => ("Turn Off", ButtonLook::Ghost),
             (false, true) => ("Make Default", ButtonLook::Secondary),
@@ -932,7 +930,11 @@ impl Onboarding {
             "Anonymous usage",
             div()
                 .text_color(content(0.65))
-                .child("Sends PostHog the app and macOS versions with a random ID each launch. Never your files."),
+                .child(if cfg!(target_os = "macos") {
+                            "Sends PostHog the app and macOS versions with a random ID each launch. Never your files."
+                        } else {
+                            "Sends PostHog the app and Linux versions with a random ID each launch. Never your files."
+                        }),
             div()
                 .flex()
                 .items_center()
@@ -974,8 +976,9 @@ impl Onboarding {
                     .overflow_y_scroll()
                     .rounded(px(theme::RADIUS_CARD))
                     .bg(content(0.03))
-                    .child(self.access_row(cx))
-                    .child(hairline())
+                    .when(cfg!(target_os = "macos"), |d| {
+                        d.child(self.access_row(cx)).child(hairline())
+                    })
                     .child(self.finder_row(cx))
                     .child(hairline())
                     .child(self.usage_row(cx))

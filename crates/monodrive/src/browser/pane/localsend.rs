@@ -279,7 +279,7 @@ impl Pane {
             .role(Role::MenuItem)
             .aria_label("Send Clipboard")
             .aria_selected(active)
-            .aria_keyshortcuts("⌘V")
+            .aria_keyshortcuts(crate::commands::label("cmd-v"))
             .when(!enabled, |d| d.cursor_default())
             .when(enabled, |d| {
                 d.on_mouse_move(cx.listener(|this, _, _, cx| this.hover_menu(SEND_CLIPBOARD, cx)))
@@ -309,7 +309,7 @@ impl Pane {
                                     .child(clipped_line(menu.clipped.as_ref())),
                             ),
                     )
-                    .child(crate::menu::shortcut("⌘V".into(), ink)),
+                    .child(crate::menu::shortcut(crate::commands::label("cmd-v"), ink)),
             );
         Some(
             theme::inset_rows(
@@ -412,7 +412,14 @@ impl Pane {
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let shown = entity.read(cx);
-        let me = shown.alias().unwrap_or("This Mac").to_owned();
+        let me = shown
+            .alias()
+            .unwrap_or(if cfg!(target_os = "macos") {
+                "This Mac"
+            } else {
+                "This computer"
+            })
+            .to_owned();
         let scanning = shown.scanning;
         let held = &self.localsend.sending;
         let name = match held {
@@ -432,7 +439,7 @@ impl Pane {
         let line = if holding {
             "Click a device to send it"
         } else {
-            "Others see this Mac as"
+            concat!("Others see ", monodrive_core::this_computer!(), " as")
         };
         div()
             .flex()

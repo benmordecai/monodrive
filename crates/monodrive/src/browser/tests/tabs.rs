@@ -16,6 +16,7 @@ fn show_in_finder_selects_what_it_names_and_opens_folders_in_new_tabs(cx: &mut T
             folder: folder.to_path_buf(),
             select: select.iter().map(|name| project.join(name)).collect(),
             new_tab,
+            info: false,
         };
         browser.update_in(cx, |browser, window, cx| browser.land(to, window, cx));
         cx.run_until_parked();
@@ -540,4 +541,21 @@ fn a_thumbnail_is_held_until_the_last_pane_showing_it_lets_go(cx: &mut TestAppCo
     cx.update(|window, _| window.refresh());
     cx.run_until_parked();
     assert!(!held(&thumbs[0], cx));
+}
+
+#[gpui::test]
+fn get_info_from_another_app_stays_open_however_often_it_is_asked(cx: &mut TestAppContext) {
+    let (_dir, project) = folder();
+    let (browser, cx) = browse(&project, cx);
+    for _ in 0..2 {
+        let to = crate::finder::Move {
+            folder: project.clone(),
+            select: vec![project.join("a.txt")],
+            new_tab: false,
+            info: true,
+        };
+        browser.update_in(cx, |browser, window, cx| browser.land(to, window, cx));
+        cx.run_until_parked();
+        assert!(cx.update(|_, cx| cx.global::<Preferences>().show_inspector));
+    }
 }

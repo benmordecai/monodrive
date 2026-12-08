@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+# Installs Monodrive for this user, from the folder this script is in: the
+# binary into ~/.local/bin, its desktop entry and its icon into
+# ~/.local/share. Nothing needs root. The release tarball carries it, and
+# scripts/install-linux runs it on a build.
+#
+#   ./install               installs, or replaces what's installed
+#   ./install --uninstall   removes what it installed
+#
+# PREFIX and XDG_DATA_HOME move it.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+prefix=${PREFIX:-$HOME/.local}
+data=${XDG_DATA_HOME:-$HOME/.local/share}
+bin=$prefix/bin/monodrive
+entry=$data/applications/monodrive.desktop
+icon=$data/icons/hicolor/512x512@2/apps/monodrive.png
+
+refresh() {
+  if command -v update-desktop-database >/dev/null; then
+    update-desktop-database -q "$data/applications" || true
+  fi
+  if command -v gtk-update-icon-cache >/dev/null && [[ -f "$data/icons/hicolor/index.theme" ]]; then
+    gtk-update-icon-cache -q -t "$data/icons/hicolor" || true
+  fi
+}
+
+case "${1:-}" in
+  "") ;;
+  --uninstall)
+    # Monodrive writes this while it's the default file browser; it would
+    # start a binary that's gone.
+    service=$data/dbus-1/services/org.freedesktop.FileManager1.service
+    line=$bin
+    if [[ "$bin" == *" "* ]]; then
+      line="\"$bin\""
+    fi
+    if [[ -f "$service" && ! -L "$service" ]] &&
+      printf '[D-BUS Service]\nName=org.freedesktop.FileManager1\nExec=%s\n' "$line" | cmp -s - "$service"; then
+      rm -f "$service"
+      if [[ -e "$service.before-monodrive" || -L "$service.before-monodrive" ]]; then
+        mv -n "$service.before-monodrive" "$service"
+      fi
+    fi
+    rm -f "$bin" "$entry" "$icon"
+    refresh
+    echo "Removed Monodrive. Its settings and index stay in $data/monodrive and $data/fsearch."
+    exit 0
+    ;;
+  *) echo "usage: install [--uninstall]" >&2; exit 2 ;;
+esac
+
+# A desktop entry's Exec quotes the path, and these would need escaping
+# inside the quotes.
+case "$bin" in
+  *[\"\`\$\\%]*) echo "install: $bin has a \", \`, \$, \\ or % in it; set PREFIX to a plainer path." >&2; exit 1 ;;
+esac
+install -Dm755 "$here/monodrive" "$bin.new"
+# A rename, so a running copy keeps the binary it started from.
+mv -f "$bin.new" "$bin"
+mkdir -p "$(dirname "$entry")"
+while IFS= read -r line; do
+  if [[ "$line" == Exec=monodrive* ]]; then
+    line="Exec=\"$bin\"${line#Exec=monodrive}"
+  fi
+  printf '%s\n' "$line"
+done < "$here/monodrive.desktop" > "$entry"
+install -Dm644 "$here/monodrive.png" "$icon"
+refresh
+echo "Installed $("$bin" --version) at $bin."

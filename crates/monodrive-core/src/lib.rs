@@ -47,6 +47,23 @@ pub const VERSION: &str = match option_env!("MONODRIVE_VERSION") {
 /// Whether this build came from anywhere but `scripts/release`, the only thing
 /// that sets `MONODRIVE_VERSION`. A dev build keeps its own support folder,
 /// operation owner and index, so it can run beside the installed app.
+/// What a sentence calls the computer Monodrive runs on, as a literal for
+/// `concat!`.
+#[cfg(target_os = "macos")]
+#[macro_export]
+macro_rules! this_computer {
+    () => {
+        "this Mac"
+    };
+}
+#[cfg(not(target_os = "macos"))]
+#[macro_export]
+macro_rules! this_computer {
+    () => {
+        "this computer"
+    };
+}
+
 pub const DEV: bool = option_env!("MONODRIVE_VERSION").is_none();
 
 #[cfg(target_os = "macos")]
@@ -61,7 +78,7 @@ const NAME: &str = if DEV { "monodrive-dev" } else { INSTALLED };
 
 /// Where apps keep each user's data: `~/Library/Application Support` on
 /// macOS, `$XDG_DATA_HOME` or `~/.local/share` on Linux.
-fn data_home() -> Option<std::path::PathBuf> {
+pub fn data_home() -> Option<std::path::PathBuf> {
     let home = std::path::PathBuf::from(std::env::var_os("HOME")?);
     if cfg!(target_os = "macos") {
         return Some(home.join("Library/Application Support"));
