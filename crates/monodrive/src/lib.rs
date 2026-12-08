@@ -528,7 +528,11 @@ fn show_window(
         .collect();
     let others = cx.windows().len();
     // The part clear of the menu bar and the Dock, as `frame::apply` uses.
-    let screen = cx.primary_display().map(|display| display.visible_bounds());
+    // Wayland names no primary display, so there the first one sizes it.
+    let screen = cx
+        .primary_display()
+        .or_else(|| cx.displays().into_iter().next())
+        .map(|display| display.visible_bounds());
     let bounds = screen.map(|screen| {
         let prefs = cx.global::<Preferences>();
         let size = if saved_frame.is_some() {
@@ -572,6 +576,8 @@ fn show_window(
             traffic_lights::pin(window, theme::TITLE_BAR_HEIGHT * window.content_zoom());
             // AppKit rebuilds the buttons on some titlebar changes.
             view.update(cx, |_, cx| {
+                cx.observe_button_layout_changed(window, |_, _, cx| cx.notify())
+                    .detach();
                 cx.observe_window_activation(window, |browser, window, cx| {
                     traffic_lights::pin(window, theme::TITLE_BAR_HEIGHT * window.content_zoom());
                     if window.is_window_active() {
