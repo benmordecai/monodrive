@@ -675,15 +675,28 @@ fn named(name: &str) -> Result<String, String> {
     Ok(name.into())
 }
 
-/// Today's sidebar: Home, Desktop, Documents, Downloads and Applications.
+/// Today's sidebar: Home, Desktop, Documents, Downloads and Applications on
+/// macOS. Linux has no Applications folder, and many desktops make no Desktop,
+/// so there it's Home and those of Documents, Downloads, Pictures and Videos
+/// that exist.
 fn defaults() -> Vec<Favorite> {
     let home = std::env::var_os("HOME").map(PathBuf::from);
-    let in_home = ["Desktop", "Documents", "Downloads"];
+    let mac = cfg!(target_os = "macos");
+    let in_home: &[&str] = if mac {
+        &["Desktop", "Documents", "Downloads"]
+    } else {
+        &["Documents", "Downloads", "Pictures", "Videos"]
+    };
     let folders = home.iter().flat_map(|home| {
-        std::iter::once(home.clone()).chain(in_home.iter().map(|name| home.join(name)))
+        let inside = in_home
+            .iter()
+            .map(|name| home.join(name))
+            .filter(move |folder| mac || folder.is_dir());
+        std::iter::once(home.clone()).chain(inside)
     });
+    let apps = mac.then(|| PathBuf::from("/Applications"));
     folders
-        .chain([PathBuf::from("/Applications")])
+        .chain(apps)
         .map(|path| Favorite { path, volume: None })
         .collect()
 }
@@ -753,6 +766,7 @@ mod tests {
             [volume("Macintosh HD", "/".as_ref(), Some("R"))],
         );
         let home = PathBuf::from(std::env::var_os("HOME").unwrap());
+        #[cfg(target_os = "macos")]
         let defaults = [
             home.clone(),
             home.join("Desktop"),
@@ -760,6 +774,15 @@ mod tests {
             home.join("Downloads"),
             "/Applications".into(),
         ];
+        #[cfg(target_os = "linux")]
+        let defaults: Vec<PathBuf> = std::iter::once(home.clone())
+            .chain(
+                ["Documents", "Downloads", "Pictures", "Videos"]
+                    .map(|name| home.join(name))
+                    .into_iter()
+                    .filter(|folder| folder.is_dir()),
+            )
+            .collect();
         assert_eq!(paths(&store, &root), defaults);
 
         let (work, notes) = (dir.join("Work"), dir.join("notes.md"));
@@ -791,10 +814,11 @@ mod tests {
         );
         assert!(store.pin("Work".as_ref(), None, &root).is_err());
 
-        store.unpin(&home.join("Desktop"), &root).unwrap();
+        let first = defaults[0].clone();
+        store.unpin(&first, &root).unwrap();
         let reread = paths(&store, &root);
-        assert_eq!(reread.len(), 5);
-        assert!(!reread.contains(&home.join("Desktop")));
+        assert_eq!(reread.len(), defaults.len());
+        assert!(!reread.contains(&first));
         store.unpin(&work, &root).unwrap();
         assert!(work.is_dir(), "unpinning forgets only the bookmark");
         assert!(
@@ -841,7 +865,7 @@ mod tests {
 
         // Found where it is now, it can be forgotten from there.
         store.unpin(&second.join("Photos"), &remounted).unwrap();
-        assert_eq!(paths(&store, &remounted).len(), 5);
+        assert_eq!(paths(&store, &remounted).len(), defaults().len());
     }
 
     #[test]
@@ -858,8 +882,9 @@ mod tests {
         // With nowhere to go, it's still not a folder to pin.
         assert!(store.pin(&gone, None, &root).is_err());
         let saved = store.places(&root).unwrap().remove(0).favorite;
-        store.move_favorite(&saved, 2).unwrap();
-        assert_eq!(paths(&store, &root)[2], gone);
+        let last = paths(&store, &root).len() - 1;
+        store.move_favorite(&saved, last).unwrap();
+        assert_eq!(paths(&store, &root)[last], gone);
 
         store.save_server("smb://nas/media").unwrap();
         store.save_server("smb://nas/media").unwrap();
@@ -868,7 +893,7 @@ mod tests {
         assert_eq!(store.servers(), Ok(vec!["smb://nas/photos".into()]));
         assert!(store.forget_server("smb://nas/media").is_err());
         // Saving servers leaves the favorites as they were.
-        assert_eq!(paths(&store, &root)[2], gone);
+        assert_eq!(paths(&store, &root)[last], gone);
     }
 
     #[test]
@@ -1201,6 +1226,6 @@ mod tests {
         let left = store.places(&other).unwrap();
         assert!(matches!(left[0].availability, Availability::Unavailable(_)));
         store.unpin(&photos, &other).unwrap();
-        assert_eq!(store.places(&other).unwrap().len(), 5);
+        assert_eq!(store.places(&other).unwrap().len(), defaults().len());
     }
 }
