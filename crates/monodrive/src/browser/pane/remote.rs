@@ -379,7 +379,7 @@ impl Pane {
         };
         self.focus_list(window, cx);
         let modifiers = event.modifiers();
-        if modifiers.platform {
+        if crate::keys::primary(&modifiers) {
             if !self.remote.selected.remove(&name) {
                 self.remote.selected.insert(name);
             }
@@ -660,7 +660,7 @@ impl Pane {
         };
         let picture = Some((entry.kind, entry.name.clone()));
         if !self.remote.selected.contains(&entry.name) {
-            if keys.platform {
+            if crate::keys::primary(&keys) {
                 self.remote.selected.insert(entry.name.clone());
                 self.remote.cursor = Some(ix);
                 self.remote.anchor = Some(ix);
@@ -774,9 +774,11 @@ impl Pane {
                 .on_action(cx.listener(|this, _: &GoOverview, window, cx| {
                     this.open_page(Shows::Overview, window, cx)
                 }))
-                .on_action(cx.listener(|this, _: &GoAirDrop, window, cx| {
-                    this.open_page(Shows::AirDrop, window, cx)
-                }))
+                .when(crate::sharing::AVAILABLE, |d| {
+                    d.on_action(cx.listener(|this, _: &GoAirDrop, window, cx| {
+                        this.open_page(Shows::AirDrop, window, cx)
+                    }))
+                })
                 .on_action(cx.listener(|this, _: &GoTrash, window, cx| this.open_trash(window, cx)))
                 .on_action(cx.listener(|this, _: &GoDesktop, window, cx| {
                     this.go(home().join("Desktop"), window, cx)

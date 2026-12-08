@@ -172,7 +172,7 @@ pub(in crate::browser) fn decide(
     if paths.is_empty() {
         return Decision::Nothing(format!("Already in {name}"));
     }
-    let moving = !keys.alt && (keys.platform || same_volume);
+    let moving = !keys.alt && (crate::keys::primary(&keys) || same_volume);
     Decision::Send {
         paths,
         into: into.clone(),
@@ -289,10 +289,7 @@ pub(in crate::browser) fn devices_of(
 /// from outside the window, the window hears no key changes; AppKit still
 /// knows. A window with no AppKit behind it, as in tests, has what it was told.
 pub(in crate::browser) fn held_keys(window: &Window) -> Modifiers {
-    if crate::traffic_lights::ns_window(window).is_none() {
-        return window.modifiers();
-    }
-    crate::held::drop_keys()
+    crate::held::drop_keys(window)
 }
 
 impl Session {
@@ -513,7 +510,7 @@ impl Drag {
             return None;
         };
         let same_volume = session.same_volume(&target);
-        let pressed = (keys.alt, keys.platform, same_volume);
+        let pressed = (keys.alt, crate::keys::primary(&keys), same_volume);
         if !session
             .decided
             .as_ref()
@@ -892,7 +889,7 @@ impl Pane {
             && !self.selection.contains(&entry.path)
         {
             let keys = window.modifiers();
-            if keys.platform {
+            if crate::keys::primary(&keys) {
                 self.selection.toggle(entry);
             } else if keys.shift {
                 self.selection.extend(&self.entries, ix);
