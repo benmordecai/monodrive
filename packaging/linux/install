@@ -68,4 +68,8 @@ while IFS= read -r line; do
 done < "$here/monodrive.desktop" > "$entry"
 install -Dm644 "$here/monodrive.png" "$icon"
 refresh
-echo "Installed $("$bin" --version) at $bin."
+if ! version=$("$bin" --version); then
+  echo "install: Monodrive is installed at $bin but can't start: install the library named above with your package manager." >&2
+  exit 1
+fi
+echo "Installed $version at $bin."

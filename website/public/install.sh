@@ -117,7 +117,8 @@ main() {
   echo "Checksum verified."
 
   tar -xzf "$tmp/$name.tar.gz" -C "$tmp"
-  bash "$tmp/$name/install" || fail "Monodrive's installer failed."
+  bash "$tmp/$name/install" || exit 1
+  # Older releases' install reports success even when the binary can't start.
   "$bin" --version >/dev/null 2>&1 ||
     fail "Monodrive is installed at $bin but can't start: install the library named above with your package manager."
 
