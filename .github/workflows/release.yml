@@ -125,7 +125,7 @@ jobs:
     name: macOS
     needs: prepare
     if: needs.prepare.outputs.due == 'true'
-    runs-on: macos-26
+    runs-on: namespace-profile-donnes
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
