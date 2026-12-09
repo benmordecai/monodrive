@@ -1,0 +1,87 @@
+#!/usr/bin/env bash
+# Installs a release's Linux build in this distro the way its users would,
+# opens the window on a folder under Xvfb with Mesa's software Vulkan, and
+# saves what it drew in <out>. .github/workflows/release.yml runs it in each
+# distro's container before publishing; it installs packages, so run it only
+# in a throwaway container.
+#
+#   scripts/smoke-linux <dist> <out>
+#     <dist> holds what scripts/release-linux built for this machine.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+if [[ $# -ne 2 ]]; then
+  echo "usage: scripts/smoke-linux <dist> <out>" >&2
+  exit 2
+fi
+dist=$(realpath "$1")
+mkdir -p "$2"
+out=$(realpath "$2")
+arch=$(uname -m)
+. /etc/os-release
+
+case $ID in
+  fedora)
+    dnf install -y "$dist"/Monodrive-*-"$arch".rpm \
+      xorg-x11-server-Xvfb xorg-x11-xauth xdotool ImageMagick dbus-daemon
+    ;;
+  debian | ubuntu)
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get update
+    apt-get install -y --no-install-recommends \
+      "$dist"/Monodrive-*-"$(dpkg --print-architecture)".deb \
+      xvfb xauth xdotool imagemagick dbus
+    ;;
+  arch)
+    mapfile -t depends < <(
+      # shellcheck source=/dev/null
+      source packaging/aur/PKGBUILD
+      printf '%s\n' "${depends[@]}"
+    )
+    # vulkan-driver is virtual; the software one needs no GPU.
+    pacman -Syu --noconfirm --needed "${depends[@]/#vulkan-driver/vulkan-swrast}" \
+      xorg-server-xvfb xorg-xauth xdotool imagemagick dbus
+    work=$(mktemp -d)
+    tar -xzf "$dist"/Monodrive-*-"$arch"-linux.tar.gz -C "$work"
+    bash "$work"/Monodrive-*-linux/install
+    export PATH=$HOME/.local/bin:$PATH
+    ;;
+  *)
+    echo "smoke-linux: no recipe for $ID" >&2
+    exit 1
+    ;;
+esac
+monodrive --version
+
+folder=$(mktemp -d)
+mkdir "$folder/Projects"
+touch "$folder/notes.txt" "$folder/photo.png"
+export folder out shot=$out/$ID-$arch.png
+xvfb-run -a -s "-screen 0 1440x900x24" dbus-run-session -- bash -c '
+  set -euo pipefail
+  monodrive "$folder" >"$out/app.log" 2>&1 &
+  app=$!
+  if ! timeout 60 xdotool search --sync --onlyvisible --class monodrive >/dev/null; then
+    echo "smoke-linux: Monodrive opened no window." >&2
+    cat "$out/app.log" >&2
+    exit 1
+  fi
+  # The window can map before its first frame.
+  for _ in {1..30}; do
+    import -window root "$shot"
+    colors=$(identify -format %k "$shot")
+    ((colors > 1000)) && break
+    sleep 1
+  done
+  if ! kill -0 "$app" 2>/dev/null; then
+    echo "smoke-linux: Monodrive exited after opening its window." >&2
+    cat "$out/app.log" >&2
+    exit 1
+  fi
+  kill "$app"
+  if ((colors <= 1000)); then
+    echo "smoke-linux: the window drew nothing; see $shot." >&2
+    exit 1
+  fi
+'
+echo "Monodrive drew its window: $shot"

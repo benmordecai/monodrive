@@ -243,9 +243,42 @@ jobs:
           compression-level: 0
           retention-days: 7
 
+  smoke:
+    name: Smoke test on ${{ matrix.image }} (${{ matrix.arch }})
+    needs: build-linux
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { image: "fedora:latest", arch: x86_64, runner: ubuntu-24.04 }
+          - { image: "ubuntu:24.04", arch: x86_64, runner: ubuntu-24.04 }
+          - { image: "debian:13", arch: x86_64, runner: ubuntu-24.04 }
+          - { image: "archlinux:latest", arch: x86_64, runner: ubuntu-24.04 }
+          - { image: "fedora:latest", arch: arm64, runner: ubuntu-24.04-arm }
+          - { image: "ubuntu:24.04", arch: arm64, runner: ubuntu-24.04-arm }
+          - { image: "debian:13", arch: arm64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    container: ${{ matrix.image }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-linux-${{ matrix.arch }}
+          path: dist
+      - run: scripts/smoke-linux dist smoke
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: smoke-${{ strategy.job-index }}
+          path: smoke/
+          if-no-files-found: ignore
+          retention-days: 7
+
   publish:
     name: Publish
-    needs: [prepare, build, build-linux]
+    needs: [prepare, build, build-linux, smoke]
     runs-on: ubuntu-latest
     permissions:
       contents: write
