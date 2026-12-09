@@ -148,18 +148,22 @@ struct FileManager {
 
 #[zbus::interface(name = "org.freedesktop.FileManager1")]
 impl FileManager {
-    fn show_folders(&self, uris: Vec<String>, _startup_id: &str) {
-        let _ = self.requests.try_send(Request::opened(&uris));
-    }
-
-    fn show_items(&self, uris: Vec<String>, _startup_id: &str) {
-        let _ = self.requests.try_send(Request::of(&uris, Asker::ShowItems));
-    }
-
-    fn show_item_properties(&self, uris: Vec<String>, _startup_id: &str) {
+    fn show_folders(&self, uris: Vec<String>, startup_id: &str) {
         let _ = self
             .requests
-            .try_send(Request::of(&uris, Asker::Properties));
+            .try_send(Request::opened(&uris).with_token(startup_id));
+    }
+
+    fn show_items(&self, uris: Vec<String>, startup_id: &str) {
+        let _ = self
+            .requests
+            .try_send(Request::of(&uris, Asker::ShowItems).with_token(startup_id));
+    }
+
+    fn show_item_properties(&self, uris: Vec<String>, startup_id: &str) {
+        let _ = self
+            .requests
+            .try_send(Request::of(&uris, Asker::Properties).with_token(startup_id));
     }
 }
 
@@ -174,6 +178,7 @@ impl Launches {
         let _ = self.requests.try_send(Request {
             paths: Vec::new(),
             from: Asker::Launch,
+            token: None,
         });
     }
 }
@@ -219,16 +224,21 @@ pub fn claim(requests: &async_channel::Sender<Request>, folder: Option<&Path>) {
     let _ = BUS.set(bus);
 }
 
-/// Gives the copy that runs what this launch was asked to open.
+/// Gives the copy that runs what this launch was asked to open, with the
+/// activation token whoever launched this one passed, so its window takes
+/// focus.
 fn hand_off(bus: &Connection, folder: Option<&Path>) {
     let uri = folder.and_then(|folder| url::Url::from_file_path(folder).ok());
+    let token = std::env::var("XDG_ACTIVATION_TOKEN")
+        .or_else(|_| std::env::var("DESKTOP_STARTUP_ID"))
+        .unwrap_or_default();
     let sent = match uri {
         Some(uri) => bus.call_method(
             Some(OWN_NAME),
             PATH,
             Some(FILE_MANAGER),
             "ShowFolders",
-            &(vec![uri.to_string()], ""),
+            &(vec![uri.to_string()], token.as_str()),
         ),
         None => bus.call_method(
             Some(OWN_NAME),
