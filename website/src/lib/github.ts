@@ -28,8 +28,8 @@ export const githubStars = () =>
 export const formatStars = (n: number) =>
   n < 1000 ? String(n) : `${(n / 1000).toFixed(n < 10_000 ? 1 : 0).replace(/\.0$/, "")}k`;
 
-/** What a release offers: the Mac disk image, Linux tarballs and Debian packages. */
-export type Platform = "macos" | "linux" | "linuxArm64" | "deb" | "debArm64";
+/** What a release offers: the Mac disk image, Linux tarballs, and Debian and Fedora packages. */
+export type Platform = "macos" | "linux" | "linuxArm64" | "deb" | "debArm64" | "rpm" | "rpmArm64";
 
 export interface Download {
   url: string;
@@ -56,6 +56,8 @@ const FILES: Record<Platform, RegExp> = {
   linuxArm64: /^Monodrive-.+-aarch64-linux\.tar\.gz$/,
   deb: /^Monodrive-.+-amd64\.deb$/,
   debArm64: /^Monodrive-.+-arm64\.deb$/,
+  rpm: /^Monodrive-.+-x86_64\.rpm$/,
+  rpmArm64: /^Monodrive-.+-aarch64\.rpm$/,
 };
 
 let release: Promise<Release | null> | undefined;
