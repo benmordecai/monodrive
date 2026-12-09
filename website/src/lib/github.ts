@@ -45,7 +45,6 @@ interface ApiRelease {
   tag_name: string;
   html_url: string;
   draft: boolean;
-  prerelease: boolean;
   assets: { name: string; browser_download_url: string }[];
 }
 
@@ -60,19 +59,27 @@ const FILES: Record<Platform, RegExp> = {
   rpmArm64: /^Monodrive-.+-aarch64\.rpm$/,
 };
 
-let release: Promise<Release | null> | undefined;
+export type Track = "stable" | "nightly";
 
-/** The newest stable release with downloads, or the newest nightly before there is one. */
-export const latestRelease = () =>
-  (release ??= api<ApiRelease[]>("/releases?per_page=30").then((all) => {
-    const published = (all ?? []).filter((r) => !r.draft && r.assets.some((a) => FILES.macos.test(a.name)));
-    const pick = published.find((r) => !r.prerelease) ?? published[0];
-    if (!pick) return null;
-    const downloads: Release["downloads"] = {};
-    for (const platform of Object.keys(FILES) as Platform[]) {
-      const file = pick.assets.find((a) => FILES[platform].test(a.name));
-      if (!file) continue;
-      downloads[platform] = { url: file.browser_download_url };
-    }
-    return { version: pick.tag_name.replace(/^v/, ""), url: pick.html_url, downloads };
-  }));
+let releases: Promise<Record<Track, Release | null>> | undefined;
+
+const published = (release: ApiRelease | null | undefined) =>
+  release && !release.draft && release.assets.some((a) => FILES.macos.test(a.name)) ? toRelease(release) : null;
+
+/** Each track's newest release with downloads. Nightly is the newest of all, as `install.sh --nightly` installs. */
+export const trackReleases = () =>
+  (releases ??= Promise.all([api<ApiRelease>("/releases/latest"), api<ApiRelease[]>("/releases?per_page=30")]).then(
+    ([stable, all]) => ({ stable: published(stable), nightly: (all ?? []).map(published).find(Boolean) ?? null }),
+  ));
+
+/** The newest stable release, or the newest nightly before there is one. */
+export const latestRelease = () => trackReleases().then((r) => r.stable ?? r.nightly);
+
+const toRelease = (release: ApiRelease): Release => {
+  const downloads: Release["downloads"] = {};
+  for (const platform of Object.keys(FILES) as Platform[]) {
+    const file = release.assets.find((a) => FILES[platform].test(a.name));
+    if (file) downloads[platform] = { url: file.browser_download_url };
+  }
+  return { version: release.tag_name.replace(/^v/, ""), url: release.html_url, downloads };
+};

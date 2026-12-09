@@ -1,12 +1,21 @@
 ---
 import Base from "../layouts/Base.astro";
 import AppIcon from "../components/AppIcon.astro";
-import { RELEASES_URL, latestRelease, type Platform } from "../lib/github";
+import { RELEASES_URL, trackReleases, type Platform, type Release, type Track } from "../lib/github";
 import { markSvg } from "../lib/icons";
 import { APPLE, LINUX } from "../lib/logos";
 
-const release = await latestRelease();
-const INSTALL = "curl -fsSL https://monodrive.app/install.sh | sh";
+const releases = await trackReleases();
+const tracks: { id: Track; name: string; release: Release | null; install: string }[] = [
+  { id: "stable", name: "Stable", release: releases.stable, install: "curl -fsSL https://monodrive.app/install.sh | sh" },
+  {
+    id: "nightly",
+    name: "Nightly",
+    release: releases.nightly,
+    install: "curl -fsSL https://monodrive.app/install.sh | sh -s -- --nightly",
+  },
+];
+const initial: Track = releases.stable ? "stable" : "nightly";
 
 interface FileTile {
   name: string;
@@ -14,7 +23,7 @@ interface FileTile {
   url: string;
 }
 
-const matched = (specs: { platform: Platform; name: string; kind: string }[]): FileTile[] => {
+const matched = (release: Release | null, specs: { platform: Platform; name: string; kind: string }[]): FileTile[] => {
   const files = specs.flatMap((s) => {
     const hit = release?.downloads[s.platform];
     return hit ? [{ name: s.name, kind: s.kind, url: hit.url }] : [];
@@ -22,28 +31,37 @@ const matched = (specs: { platform: Platform; name: string; kind: string }[]): F
   return files.length > 0 ? files : [{ name: "View releases", kind: "GitHub", url: release?.url ?? RELEASES_URL }];
 };
 
-const platforms = [
+interface PlatformFiles {
+  id: string;
+  name: string;
+  logo: string;
+  install: boolean;
+  files: { platform: Platform; name: string; kind: string }[];
+  note: string;
+}
+
+const platforms: PlatformFiles[] = [
   {
     id: "macos",
     name: "macOS",
     logo: APPLE,
-    command: null,
-    files: matched([{ platform: "macos", name: "Apple silicon", kind: ".dmg" }]),
+    install: false,
+    files: [{ platform: "macos", name: "Apple silicon", kind: ".dmg" }],
     note: "macOS 14 or later.",
   },
   {
     id: "linux",
     name: "Linux",
     logo: LINUX,
-    command: INSTALL,
-    files: matched([
+    install: true,
+    files: [
       { platform: "deb", name: "Debian & Ubuntu (x86_64)", kind: ".deb" },
       { platform: "debArm64", name: "Debian & Ubuntu (ARM64)", kind: ".deb" },
       { platform: "rpm", name: "Fedora (x86_64)", kind: ".rpm" },
       { platform: "rpmArm64", name: "Fedora (ARM64)", kind: ".rpm" },
       { platform: "linux", name: "Other distros (x86_64)", kind: ".tar.gz" },
       { platform: "linuxArm64", name: "Other distros (ARM64)", kind: ".tar.gz" },
-    ]),
+    ],
     note: "Ubuntu 24.04+ or Debian 13+ for .deb, Fedora 40+ for .rpm. On other distros, extract the .tar.gz and run ./install.",
   },
 ];
@@ -56,9 +74,25 @@ const platforms = [
         <AppIcon size={56} />
         <h1>Download Monodrive</h1>
       </div>
-      <a class="version" href={release?.url ?? RELEASES_URL}>
-        {release ? `v${release.version}` : "All releases"} ↗
-      </a>
+      <div class="tracks">
+        <div class="track-picker" role="radiogroup" aria-label="Release track">
+          {
+            tracks.map((t) => (
+              <label>
+                <input type="radio" name="track" value={t.id} checked={t.id === initial} />
+                <span>{t.name}</span>
+              </label>
+            ))
+          }
+        </div>
+        {
+          tracks.map((t) => (
+            <a class="version" href={t.release?.url ?? RELEASES_URL} data-track={t.id}>
+              {t.release ? `v${t.release.version}` : "All releases"} ↗
+            </a>
+          ))
+        }
+      </div>
     </header>
 
     <div class="platforms">
@@ -71,33 +105,37 @@ const platforms = [
               </svg>
               {p.name}
             </h2>
-            {p.command && (
-              <div class="install">
-                <div class="command">
-                  <code>{p.command}</code>
-                  <button type="button" class="copy" data-copy={p.command} aria-label="Copy to Clipboard">
-                    <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
-                      <g class="copy-icon" fill="none" stroke="currentColor" stroke-width="1.3">
-                        <rect x="5.5" y="5.5" width="8" height="8" rx="1.8" />
-                        <path d="M10.5 3.2A1.8 1.8 0 0 0 8.8 2H4a2 2 0 0 0-2 2v4.8a1.8 1.8 0 0 0 1.2 1.7" />
-                      </g>
-                      <path class="done-icon" d="m3.5 8.5 3 3 6-7" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
-                    </svg>
-                  </button>
+            {tracks.map((t) => (
+              <div data-track={t.id}>
+                {p.install && (
+                  <div class="install">
+                    <div class="command">
+                      <code>{t.install}</code>
+                      <button type="button" class="copy" data-copy={t.install} aria-label="Copy to Clipboard">
+                        <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+                          <g class="copy-icon" fill="none" stroke="currentColor" stroke-width="1.3">
+                            <rect x="5.5" y="5.5" width="8" height="8" rx="1.8" />
+                            <path d="M10.5 3.2A1.8 1.8 0 0 0 8.8 2H4a2 2 0 0 0-2 2v4.8a1.8 1.8 0 0 0 1.2 1.7" />
+                          </g>
+                          <path class="done-icon" d="m3.5 8.5 3 3 6-7" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+                        </svg>
+                      </button>
+                    </div>
+                  </div>
+                )}
+                <div class="files">
+                  {matched(t.release, p.files).map((f) => (
+                    <a class="file" href={f.url}>
+                      <span class="mark" set:html={markSvg(14)} />
+                      <span>
+                        <span class="name">{f.name}</span>
+                        <span class="kind">{f.kind}</span>
+                      </span>
+                    </a>
+                  ))}
                 </div>
               </div>
-            )}
-            <div class="files">
-              {p.files.map((f) => (
-                <a class="file" href={f.url}>
-                  <span class="mark" set:html={markSvg(14)} />
-                  <span>
-                    <span class="name">{f.name}</span>
-                    <span class="kind">{f.kind}</span>
-                  </span>
-                </a>
-              ))}
-            </div>
+            ))}
             <p class="note">{p.note}</p>
           </section>
         ))
@@ -107,6 +145,17 @@ const platforms = [
 </Base>
 
 <script>
+  const picks = document.querySelectorAll<HTMLInputElement>('input[name="track"]');
+  const asked = new URLSearchParams(location.search).get("channel");
+  for (const pick of picks) {
+    if (pick.value === asked) pick.checked = true;
+    pick.addEventListener("change", () => {
+      const url = new URL(location.href);
+      url.searchParams.set("channel", pick.value);
+      history.replaceState(null, "", url);
+    });
+  }
+
   for (const button of document.querySelectorAll<HTMLButtonElement>("button[data-copy]")) {
     let reset: number | undefined;
     button.addEventListener("click", async () => {
@@ -141,7 +190,58 @@ const platforms = [
     letter-spacing: -0.03em;
     line-height: 1.05;
   }
+  .tracks {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: center;
+    gap: 12px 16px;
+  }
+  .track-picker {
+    display: flex;
+    padding: 3px;
+    border-radius: 999px;
+    background: var(--ink-06);
+    box-shadow: inset 0 0 0 1px var(--ink-06);
+  }
+  .track-picker label {
+    position: relative;
+    cursor: pointer;
+  }
+  .track-picker input {
+    position: absolute;
+    inset: 0;
+    margin: 0;
+    opacity: 0;
+    cursor: pointer;
+  }
+  .track-picker span {
+    display: grid;
+    place-items: center;
+    height: 30px;
+    padding: 0 14px;
+    border-radius: 999px;
+    color: var(--ink-55);
+    font-size: 14px;
+    font-weight: 560;
+    transition:
+      background-color 160ms ease,
+      color 160ms ease;
+  }
+  .track-picker input:checked + span {
+    background: var(--ink-14);
+    color: var(--ink-1);
+  }
+  .track-picker input:focus-visible + span {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+  }
+  .download:not(:has(input[value="stable"]:checked)) [data-track="stable"],
+  .download:not(:has(input[value="nightly"]:checked)) [data-track="nightly"] {
+    display: none;
+  }
   .version {
+    white-space: nowrap;
     font-size: 14px;
     color: var(--ink-55);
     transition: color 160ms ease;
@@ -269,6 +369,7 @@ const platforms = [
       background: var(--ink-03);
     }
     .version:hover,
+    .track-picker label:hover span,
     .copy:hover {
       color: var(--ink-1);
     }
