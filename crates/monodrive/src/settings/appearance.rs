@@ -80,7 +80,7 @@ impl SettingsView {
                 choose: Rc::new(move |cx| preferences::update(cx, |p| p.ui_scale = percent)),
             })
             .collect();
-        vec![
+        let mut groups = vec![
             group(
                 "Theme",
                 None,
@@ -160,7 +160,9 @@ impl SettingsView {
                     ),
                 ],
             ),
-            group(
+        ];
+        if crate::traffic_lights::blurs(window) {
+            groups.push(group(
                 "Translucency",
                 Some(if light {
                     "Translucency is available in dark mode."
@@ -190,42 +192,48 @@ impl SettingsView {
                         ),
                     ),
                 ],
-            ),
-            self.background_group(p, cx),
-            group(
-                "Layout",
-                None,
-                vec![
-                    row(
-                        "Workspace style",
-                        Some("A rounded card or a full-height boxy workspace."),
-                        self.focusable(
+            ));
+        }
+        groups.push(self.background_group(p, window, cx));
+        groups.push(group(
+            "Layout",
+            None,
+            vec![
+                row(
+                    "Workspace style",
+                    Some("A rounded card or a full-height boxy workspace."),
+                    self.focusable(
+                        "workspace-style",
+                        true,
+                        segmented(
                             "workspace-style",
-                            true,
-                            segmented(
-                                "workspace-style",
-                                "Workspace style",
-                                p.workspace_style,
-                                &[
-                                    (WorkspaceStyle::Rounded, "Rounded"),
-                                    (WorkspaceStyle::Boxy, "Boxy"),
-                                ],
-                                |p, style| p.workspace_style = style,
-                            ),
-                            cx,
+                            "Workspace style",
+                            p.workspace_style,
+                            &[
+                                (WorkspaceStyle::Rounded, "Rounded"),
+                                (WorkspaceStyle::Boxy, "Boxy"),
+                            ],
+                            |p, style| p.workspace_style = style,
                         ),
+                        cx,
                     ),
-                    row(
-                        "Interface scale",
-                        Some("Zooms the whole window."),
-                        self.popup("ui-scale", "Interface scale", 90., scales, window, cx),
-                    ),
-                ],
-            ),
-        ]
+                ),
+                row(
+                    "Interface scale",
+                    Some("Zooms the whole window."),
+                    self.popup("ui-scale", "Interface scale", 90., scales, window, cx),
+                ),
+            ],
+        ));
+        groups
     }
 
-    pub(super) fn background_group(&self, p: &Preferences, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn background_group(
+        &self,
+        p: &Preferences,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         const TITLE: &str = "Background";
         const DESCRIPTION: &str = concat!(
             "An image behind the file list. It stays on ",
@@ -320,7 +328,7 @@ impl SettingsView {
                     )),
             )
             .into_any_element();
-        let effects: Vec<_> = Effect::ALL.iter().map(|&e| (e, e.label())).collect();
+        let effects: Vec<_> = Effect::OFFERED.iter().map(|&e| (e, e.label())).collect();
         group(
             TITLE,
             Some(DESCRIPTION),
@@ -329,16 +337,13 @@ impl SettingsView {
                 row(
                     "Background effect",
                     Some(p.background_effect.description()),
-                    self.focusable(
+                    self.choice(
                         "background-effect",
-                        true,
-                        segmented(
-                            "background-effect",
-                            "Background effect",
-                            p.background_effect,
-                            &effects,
-                            |p, effect| p.background_effect = effect,
-                        ),
+                        "Background effect",
+                        p.background_effect,
+                        &effects,
+                        |p, effect| p.background_effect = effect,
+                        window,
                         cx,
                     ),
                 ),

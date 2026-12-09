@@ -73,6 +73,34 @@ const FIXED_CONTROLS: [&str; 7] = [
 pub struct Dismissed;
 
 const NAV_WIDTH: f32 = 200.;
+/// Below this window width the page list shows only its icons. A tiling
+/// compositor can make the window narrower than its minimum size.
+const NARROW: f32 = 640.;
+
+fn narrow(window: &Window) -> bool {
+    window.viewport_size().width < px(NARROW)
+}
+
+/// How wide a row's control may be: the sheet, less the page list and the
+/// page's and card's margins.
+fn control_room(window: &Window) -> f32 {
+    let sheet = (window.viewport_size().width.as_f32() - 48.).min(880.);
+    let nav = if narrow(window) {
+        2. * theme::CARD_PADDING + 33.
+    } else {
+        NAV_WIDTH
+    };
+    (sheet - nav).min(620.) - 48. - 2. * theme::CARD_TEXT_PADDING - 2.
+}
+
+/// About how wide `segmented` draws `options`, at a little over 6 pt a letter.
+fn segments_width<T>(options: &[(T, &str)]) -> f32 {
+    options
+        .iter()
+        .map(|(_, text)| text.chars().count() as f32 * 6.5 + 26.)
+        .sum::<f32>()
+        + 2.
+}
 const KNOB: f32 = 16.;
 
 /// Monocode's accent presets; the theme's own accent comes first.
@@ -372,6 +400,34 @@ impl SettingsView {
     /// Makes `control` a Tab stop with a keyboard focus ring. A disabled
     /// control is skipped. Enter and Space press a focused control's
     /// `on_click`, as GPUI does for any focused element.
+    /// `options` as segments, or as a menu where the segments don't fit.
+    #[allow(clippy::too_many_arguments)]
+    fn choice<T: Copy + PartialEq + 'static>(
+        &self,
+        id: &'static str,
+        label: &'static str,
+        value: T,
+        options: &[(T, &'static str)],
+        set: fn(&mut Preferences, T),
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        if segments_width(options) <= control_room(window) {
+            let segments = segmented(id, label, value, options, set);
+            return self.focusable(id, true, segments, cx).into_any_element();
+        }
+        let items = options
+            .iter()
+            .map(|&(option, text)| MenuItem {
+                label: text.into(),
+                icon: None,
+                selected: option == value,
+                choose: Rc::new(move |cx| preferences::update(cx, |p| set(p, option))),
+            })
+            .collect();
+        self.popup(id, label, 150., items, window, cx)
+    }
+
     fn focusable(
         &self,
         id: impl Into<SharedString>,
@@ -492,9 +548,9 @@ impl SettingsView {
         preferences::update(cx, |p| kind.set(p, value));
     }
 
-    fn nav(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn nav(&self, narrow: bool, cx: &mut Context<Self>) -> impl IntoElement {
         div()
-            .w(px(NAV_WIDTH))
+            .when(!narrow, |d| d.w(px(NAV_WIDTH)))
             .flex_shrink_0()
             .h_full()
             .flex()
@@ -547,7 +603,7 @@ impl SettingsView {
                     } else {
                         0.55
                     })))
-                    .child(page.label())
+                    .when(!narrow, |d| d.child(page.label()))
                     .on_click(cx.listener(move |this, _, _, cx| this.show(page, cx)));
                 self.focusable(page.nav_id(), true, item, cx)
             }))
@@ -905,7 +961,7 @@ impl Render for SettingsView {
         }
         let prefs = cx.global::<Preferences>().clone();
         let groups = match self.page {
-            Page::General => self.general(&prefs, cx),
+            Page::General => self.general(&prefs, window, cx),
             Page::Window => self.window_page(&prefs, cx),
             Page::Appearance => self.appearance(&prefs, window, cx),
             Page::Notifications => self.notifications(&prefs, window, cx),
@@ -925,7 +981,7 @@ impl Render for SettingsView {
                     .relative()
                     .size_full()
                     .flex()
-                    .child(self.nav(cx))
+                    .child(self.nav(narrow(window), cx))
                     .child(
                         div()
                             .flex_1()
@@ -1093,12 +1149,14 @@ fn row_with(
         .min_h(px(44.))
         .py(px(10.))
         .flex()
+        .flex_wrap()
         .items_center()
-        .gap_6()
+        .gap_x_6()
+        .gap_y_2()
         .child(
             div()
                 .flex_1()
-                .min_w_0()
+                .min_w(px(120.))
                 .flex()
                 .flex_col()
                 .gap(px(2.))
