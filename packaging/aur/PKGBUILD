@@ -4,13 +4,13 @@ pkgname=monodrive-bin
 _version=0.1.0-nightly.20261208.207
 # pacman orders 0.1.0nightly… before 0.1.0, so a stable release replaces nightlies.
 pkgver=${_version//-nightly./nightly}
-pkgrel=1
+pkgrel=2
 pkgdesc='A fast file manager that finds any file in about a millisecond, with an MCP server for coding agents'
 arch=('x86_64')
 url='https://monodrive.app'
 license=('MIT')
 depends=('glibc' 'gcc-libs' 'glib2' 'hicolor-icon-theme' 'libxcb' 'libxkbcommon' 'libxkbcommon-x11'
-         'vulkan-driver' 'vulkan-icd-loader' 'wayland' 'xdg-utils')
+         'ttf-dejavu' 'vulkan-driver' 'vulkan-icd-loader' 'wayland' 'xdg-utils')
 optdepends=('ffmpegthumbnailer: previews of videos'
             'papers: previews of PDFs'
             'git: the Worktrees page'
